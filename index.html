@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>RLC共振現象 学習シミュレータ（最終版）</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{font-family:sans-serif;margin:20px;background:#f4f6fb;transition:0.3s;}
+.container{display:grid;grid-template-columns:360px 1fr;gap:20px;}
+.panel{background:#fff;padding:15px;border-radius:10px;box-shadow:0 2px 6px rgba(0,0,0,.15);}
+.step{font-weight:bold;color:#003399;margin-top:8px;}
+.row{margin:8px 0;}
+input[type=range]{width:180px;}
+button{padding:8px 12px;margin:3px;}
+canvas{background:white;}
+</style>
+</head>
+<body>
+
+<h1>RLC直列回路 共振現象 学習シミュレータ</h1>
+
+<div class="container">
+
+<div class="panel">
+
+<div class="step">① R・L・Cを設定</div>
+
+<div class="row">R[Ω]
+<input type="range" id="R" min="1" max="50" value="10">
+<input type="number" id="Rn" value="10" style="width:60px">
+</div>
+
+<div class="row">L[mH]
+<input type="range" id="L" min="50" max="300" value="100">
+<input type="number" id="Ln" value="100" style="width:60px">
+</div>
+
+<div class="row">C[μF]
+<input type="range" id="C" min="5" max="30" value="10">
+<input type="number" id="Cn" value="10" style="width:60px">
+</div>
+
+<button id="lockBtn" onclick="lockCircuit()">② 回路定数を固定</button>
+
+<hr>
+
+<div class="step">③ 周波数を変化</div>
+
+<button onmousedown="startDecrease()" onmouseup="stopChange()" onmouseleave="stopChange()">－</button>
+
+<input id="freqBox" value="0" readonly style="width:70px;text-align:center">
+
+<button onmousedown="startIncrease()" onmouseup="stopChange()" onmouseleave="stopChange()">＋</button>
+
+<hr>
+
+<button onclick="showReactance()">④ リアクタンス特性</button>
+<button onclick="showImpedance()">⑤ インピーダンス特性</button>
+<button onclick="showCurrent()">⑥ 電流特性</button>
+
+<hr>
+
+<button onclick="resetSim()">リセット</button>
+
+</div>
+
+<div class="panel">
+
+<p>XL = <span id="XL">0</span> Ω</p>
+<p>XC = <span id="XC">∞</span> Ω</p>
+<p>Z = <span id="Z">∞</span> Ω</p>
+<p>I = <span id="I">0</span> A</p>
+
+<p><b>理論共振周波数：</b><span id="F0"></span> Hz</p>
+<p><b>実測ピーク周波数：</b><span id="PEAK"></span></p>
+
+<canvas id="chart" width="850" height="400"></canvas>
+
+</div>
+</div>
+
+<script>
+
+const V=100;
+
+["R","L","C"].forEach(id=>{
+ const s=document.getElementById(id);
+ const n=document.getElementById(id+"n");
+ s.oninput=()=>{n.value=s.value;update();}
+ n.oninput=()=>{s.value=n.value;update();}
+});
+
+let f=0;
+let mode="reactance";
+
+let freq=[];
+let xl=[];
+let xc=[];
+let z=[];
+let current=[];
+
+let maxI=0;
+let peakF=0;
+
+let chart;
+let intervalId=null;
+
+function lockCircuit(){
+ ["R","Rn","L","Ln","C","Cn"].forEach(id=>{
+   document.getElementById(id).disabled=true;
+ });
+ document.getElementById("lockBtn").disabled=true;
+ resetData();
+ update();
+}
+
+function increaseFreq(){
+ if(f<1000){
+   f++;
+   document.getElementById("freqBox").value=f;
+   update();
+ }
+}
+
+function decreaseFreq(){
+ if(f>0){
+   f--;
+   document.getElementById("freqBox").value=f;
+   update();
+ }
+}
+
+function startIncrease(){
+ increaseFreq();
+ intervalId=setInterval(increaseFreq,100);
+}
+
+function startDecrease(){
+ decreaseFreq();
+ intervalId=setInterval(decreaseFreq,100);
+}
+
+function stopChange(){
+ clearInterval(intervalId);
+}
+
+function resetData(){
+ freq=[];
+ xl=[];
+ xc=[];
+ z=[];
+ current=[];
+ maxI=0;
+ peakF=0;
+}
+
+function resetSim(){
+
+ f=0;
+ document.getElementById("freqBox").value=0;
+
+ resetData();
+
+ ["R","Rn","L","Ln","C","Cn"].forEach(id=>{
+   document.getElementById(id).disabled=false;
+ });
+
+ document.getElementById("lockBtn").disabled=false;
+
+ document.body.style.background="#f4f6fb";
+
+ update();
+ drawChart();
+}
+
+function showReactance(){mode="reactance";drawChart();}
+function showImpedance(){mode="impedance";drawChart();}
+function showCurrent(){mode="current";drawChart();}
+
+function update(){
+
+ const R=Number(document.getElementById("R").value);
+ const L=Number(document.getElementById("L").value)/1000;
+ const C=Number(document.getElementById("C").value)/1000000;
+
+ let XL=0;
+ let XC=Infinity;
+ let Z=Infinity;
+ let I=0;
+
+ if(f>0){
+   XL=2*Math.PI*f*L;
+   XC=1/(2*Math.PI*f*C);
+   Z=Math.sqrt(R*R+(XL-XC)*(XL-XC));
+   I=V/Z;
+
+   freq.push(f);
+   xl.push(XL);
+   xc.push(XC);
+   z.push(Z);
+   current.push(I);
+ }
+
+ const f0=1/(2*Math.PI*Math.sqrt(L*C));
+
+ if(I>maxI){
+   maxI=I;
+   peakF=f;
+ }
+
+ document.getElementById("XL").textContent=XL.toFixed(2);
+ document.getElementById("XC").textContent=isFinite(XC)?XC.toFixed(2):"∞";
+ document.getElementById("Z").textContent=isFinite(Z)?Z.toFixed(2):"∞";
+ document.getElementById("I").textContent=I.toFixed(3);
+ document.getElementById("F0").textContent=f0.toFixed(1);
+ document.getElementById("PEAK").textContent=peakF + " Hz";
+
+ if(Math.abs(XL-XC)<1 && f>0){
+   document.body.style.background="#dfffe0";
+ }else{
+   document.body.style.background="#f4f6fb";
+ }
+
+ drawChart();
+}
+
+function drawChart(){
+
+ const ctx=document.getElementById("chart");
+
+ if(chart) chart.destroy();
+
+ let datasets=[];
+
+ if(mode==="reactance"){
+   datasets=[
+    {label:"XL",data:xl,borderColor:"red"},
+    {label:"XC",data:xc,borderColor:"blue"}
+   ];
+ }
+
+ if(mode==="impedance"){
+   datasets=[
+    {label:"Z",data:z,borderColor:"purple"}
+   ];
+ }
+
+ if(mode==="current"){
+   datasets=[
+    {label:"I",data:current,borderColor:"green"}
+   ];
+ }
+
+ chart=new Chart(ctx,{
+  type:"line",
+  data:{labels:freq,datasets:datasets},
+  options:{
+   responsive:false,
+   animation:false
+  }
+ });
+}
+
+update();
+
+</script>
+</body>
+</html>
